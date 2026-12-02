@@ -21,7 +21,7 @@ export default async function CustomerChatPage({ params }: PageProps) {
   const template = getTemplate(business.templateType);
 
   return (
-    <main className="min-h-screen bg-slate-950 flex flex-col justify-center">
+    <main className="h-dvh min-h-0 overflow-hidden bg-slate-950 flex flex-col">
       <CustomerChatView business={business} template={template} demo={demo} />
     </main>
   );

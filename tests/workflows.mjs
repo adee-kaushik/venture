@@ -99,6 +99,16 @@ const {parsePreferredTime,collectContactDetails}=require('../src/lib/ai/booking-
 ok(adityaBooking.requestedTime===parsePreferredTime('tomorrow 4 PM'),'Booking preserves the preferred tomorrow 4 PM IST time across replies');
 await call(chat,'POST','/api/chat',{businessSlug:aslug,message:'9876543210'},firstTurn.cookie);
 ok(state.bookings[aid].filter(b=>b.leadId===adityaLead.id).length===1,'Repeated phone reply does not duplicate the appointment request');
+const completedRecords=JSON.stringify({leads:state.leads[aid],bookings:state.bookings[aid]});
+for(const acknowledgement of ['ok','Okay!','thank you','ok thanks','got it','theek hai','👍']){
+  const reply=await call(chat,'POST','/api/chat',{businessSlug:aslug,message:acknowledgement},firstTurn.cookie);
+  ok(reply.d.reply.includes("You're welcome")&&!reply.d.toolCalls?.length&&!reply.d.reply.includes('recorded for review'),'Acknowledgement closes politely without repeating the booking: '+acknowledgement);
+}
+ok(JSON.stringify({leads:state.leads[aid],bookings:state.bookings[aid]})===completedRecords,'Post-booking acknowledgements do not create or modify customer records');
+const afterBookingPrice=await call(chat,'POST','/api/chat',{businessSlug:aslug,message:'What is the haircut price?'},firstTurn.cookie);
+ok(afterBookingPrice.d.reply.includes('350')&&!afterBookingPrice.d.toolCalls?.some(t=>t.name==='request_booking'),'A service question after booking returns knowledge instead of resubmitting the appointment');
+const newBooking=await call(chat,'POST','/api/chat',{businessSlug:aslug,message:'Book another appointment day after tomorrow at 6 pm. My name is Aditya, phone 9876543210'},firstTurn.cookie);
+ok(newBooking.d.toolCalls?.some(t=>t.name==='request_booking'&&t.arguments.requestedTime===parsePreferredTime('day after tomorrow at 6 pm')),'An explicit new booking uses the new preferred time instead of the completed request');
 const namePrompt={role:'ai',text:'May I have your name first?'};
 for(const candidate of ['Aditya','Aditya Mishra','आदित्य मिश्रा',"Mary O’Connor",'Anne-Marie']){
   ok(collectContactDetails([namePrompt,{role:'customer',text:candidate}]).name===candidate,'Prompted name accepts: '+candidate);

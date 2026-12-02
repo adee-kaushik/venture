@@ -76,5 +76,23 @@ globalThis.fetch = async url => response(url === '/api/business' ? { success: tr
 await act(async () => [...container.querySelectorAll('button')].find(b => b.textContent.includes('Retry')).click());
 ok(container.textContent.includes('Welcome, Star Saloon'), 'Retry recovers a failed business lookup');
 await unmount();
+const ChatView = require('../src/components/chat/CustomerChatView.tsx').default;
+const { getTemplate } = require('../src/lib/templates/index.ts');
+const scrollTargets = [];
+window.HTMLElement.prototype.scrollTo = function(options) { scrollTargets.push({ element: this, options }); };
+window.HTMLElement.prototype.scrollIntoView = function() { throw Error('Chat must not scroll the outer document'); };
+root = createRoot(container);
+await act(async () => root.render(React.createElement(ChatView, {
+  demo: true,
+  business: { ...businesses[0], name: 'A Very Long Salon Business Name', city: 'Jaipur', timings: 'Please contact the business for opening hours', address: '', contact: '+91 9000000001' },
+  template: getTemplate('salon')
+})));
+ok(scrollTargets.length > 0 && scrollTargets.every(t => t.element.getAttribute('role') === 'log'), 'Chat auto-scroll is confined to the conversation pane and cannot clip the outer header');
+ok(container.querySelector('a[href="tel:+919000000001"]'), 'Business contact is available as a direct call link');
+await act(async () => container.querySelector('button[aria-label="Appointment Booking"]').click());
+ok(container.textContent.includes('Your Full Name') && container.querySelector('input[type="datetime-local"]'), 'Mobile booking button opens the appointment form');
+await act(async () => [...container.querySelectorAll('button')].find(b => b.textContent === 'Cancel').click());
+ok(!container.querySelector('input[type="datetime-local"]'), 'Booking modal can be dismissed without affecting the chat');
+await unmount();
 dom.window.close();
-console.log(`\n${passed} dashboard loading checks passed (simulated API responses).`);
+console.log(`\n${passed} dashboard and chat UI checks passed (simulated API responses).`);

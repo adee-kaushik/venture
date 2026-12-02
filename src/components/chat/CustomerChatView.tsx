@@ -83,10 +83,11 @@ export default function CustomerChatView({ business, template, demo = false }: C
     void poll(); const timer=setInterval(poll,7000); return()=>{alive=false;clearInterval(timer);};
   },[business.slug,loading,demo]);
 
-  const messagesEndRef = useRef<HTMLDivElement>(null);
+  const messagesRef = useRef<HTMLDivElement>(null);
 
   const scrollToBottom = () => {
-    messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
+    const pane = messagesRef.current;
+    if (pane) pane.scrollTo({ top: pane.scrollHeight, behavior: "smooth" });
   };
 
   useEffect(() => {
@@ -156,55 +157,56 @@ export default function CustomerChatView({ business, template, demo = false }: C
   };
 
   return (
-    <div className="flex flex-col h-[100dvh] w-full max-w-xl mx-auto bg-[#F7F9F8] text-[#172F32] shadow-2xl border-x border-[#DEE7E4] overflow-hidden">
-      {demo && <div className="bg-amber-50 text-amber-800 text-[10px] text-center p-2">Interactive demo · fictional business · nothing is saved. <a href="/signup" className="underline">Create your workspace</a></div>}
+    <div className="customer-chat flex flex-col h-full min-h-0 w-full max-w-xl mx-auto bg-[#F7F9F8] text-[#172F32] shadow-2xl border-x border-[#DEE7E4] overflow-hidden">
+      {demo && <div className="shrink-0 bg-amber-50 text-amber-800 text-xs text-center p-2">Interactive demo · fictional business · nothing is saved. <a href="/signup" className="underline">Create your workspace</a></div>}
       {/* Business Header */}
-      <header className="px-4 py-3 bg-[#FFFFFF]/95 backdrop-blur border-b border-[#DEE7E4] flex items-center justify-between sticky top-0 z-20">
-        <div className="flex items-center gap-3">
-          <div className="relative">
+      <header className="shrink-0 px-3 sm:px-4 py-3 bg-[#FFFFFF]/95 backdrop-blur border-b border-[#DEE7E4] flex items-center justify-between gap-3 z-20">
+        <div className="flex flex-1 min-w-0 items-center gap-2 sm:gap-3">
+          <div className="relative shrink-0">
             <div className="w-10 h-10 rounded-full bg-gradient-to-tr from-teal-500 to-emerald-600 flex items-center justify-center font-bold text-white shadow-md shadow-teal-500/25">
               {business.name.charAt(0)}
             </div>
             <span className="absolute bottom-0 right-0 w-3 h-3 bg-emerald-500 border-2 border-[#FFFFFF] rounded-full"></span>
           </div>
-          <div>
-            <h1 className="font-semibold text-sm sm:text-base leading-tight text-stone-900 flex items-center gap-1.5">
-              {business.name}
-              <ShieldCheck className="w-4 h-4 text-emerald-600 inline" />
+          <div className="min-w-0">
+            <h1 className="font-semibold text-sm sm:text-base leading-tight text-stone-900 break-words [overflow-wrap:anywhere]">
+              {business.name}{" "}
+              <ShieldCheck className="w-4 h-4 text-emerald-600 inline align-text-bottom" />
             </h1>
-            <p className="text-xs text-[#596F71] flex items-center gap-1">
-              <span className="text-emerald-600 font-medium">Online</span> • Responds instantly
+            <p className="text-xs text-[#596F71] flex flex-wrap items-center gap-x-1">
+              <span className="text-emerald-600 font-medium">Online</span><span>· Responds instantly</span>
             </p>
           </div>
         </div>
 
         <button
           onClick={() => {setLeadSubmitted(false);setRequestError("");setShowLeadModal(true);}}
-          className="text-xs font-medium px-3 py-1.5 bg-teal-600 hover:bg-teal-500 text-white rounded-xl shadow-sm transition flex items-center gap-1.5"
+          aria-label={template.bookingFlowName}
+          className="shrink-0 whitespace-nowrap text-sm font-medium px-3 py-2 bg-teal-600 hover:bg-teal-500 text-white rounded-xl shadow-sm transition flex items-center gap-1.5"
         >
           <Calendar className="w-3.5 h-3.5" />
-          <span>{template.bookingFlowName.split("/")[0]}</span>
+          <span className="sm:hidden">Book</span><span className="hidden sm:inline">{template.bookingFlowName.split("/")[0]}</span>
         </button>
       </header>
 
-      {/* Business Details Banner (Mobile-Friendly Horizontal Scroll) */}
-      <div className="px-4 py-2 bg-[#EDF4F1] border-b border-[#DEE7E4] text-xs text-stone-600 flex items-center justify-between gap-3 overflow-x-auto whitespace-nowrap">
-        <div className="flex items-center gap-1 shrink-0">
-          <Clock className="w-3.5 h-3.5 text-stone-500" />
+      {/* Keep essential business details visible without horizontal scrolling. */}
+      <div className="shrink-0 px-3 sm:px-4 py-2 bg-[#EDF4F1] border-b border-[#DEE7E4] text-xs text-stone-600 grid grid-cols-2 gap-x-3 gap-y-2">
+        <div className="col-span-2 flex min-w-0 items-start gap-1 break-words [overflow-wrap:anywhere]">
+          <Clock className="w-3.5 h-3.5 shrink-0 text-stone-500" />
           <span>{business.timings}</span>
         </div>
-        <div className="flex items-center gap-1 shrink-0">
-          <MapPin className="w-3.5 h-3.5 text-stone-500" />
-          <span>{business.city}</span>
+        <div className="flex min-w-0 items-center gap-1">
+          <MapPin className="w-3.5 h-3.5 shrink-0 text-stone-500" />
+          <span className="break-words">{business.city}</span>
         </div>
-        <div className="flex items-center gap-1 shrink-0 text-teal-700 font-medium">
-          <Phone className="w-3.5 h-3.5" />
-          <span>{business.contact}</span>
-        </div>
+        <a href={`tel:${business.contact.replace(/[^+\d]/g, "")}`} className="flex min-w-0 items-center justify-end gap-1 text-teal-700 font-medium" aria-label={`Call ${business.name}`}>
+          <Phone className="w-3.5 h-3.5 shrink-0" />
+          <span className="break-all">{business.contact}</span>
+        </a>
       </div>
 
       {/* Chat Messages */}
-      <div className="flex-1 overflow-y-auto p-4 space-y-4">
+      <div ref={messagesRef} className="chat-messages flex-1 min-h-0 min-w-0 overflow-y-auto overscroll-contain p-3 sm:p-4 space-y-4" role="log" aria-label="Conversation">
         {messages.map((m) => (
           <div
             key={m.id}
@@ -221,13 +223,13 @@ export default function CustomerChatView({ business, template, demo = false }: C
             </div>
 
             <div
-              className={`max-w-[85%] px-4 py-2.5 rounded-2xl text-sm leading-relaxed shadow-sm ${
+              className={`min-w-0 max-w-[85%] px-3 sm:px-4 py-2.5 rounded-2xl text-sm leading-relaxed shadow-sm ${
                 m.role === "customer"
                   ? "bg-teal-600 text-white rounded-tr-none"
                   : "bg-white text-stone-900 rounded-tl-none border border-[#DEE7E4]"
               }`}
             >
-              <p className="whitespace-pre-wrap">{m.text}</p>
+              <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">{m.text}</p>
               <span
                 className={`block text-[10px] mt-1 text-right ${
                   m.role === "customer" ? "text-teal-100" : "text-stone-400"
@@ -246,11 +248,10 @@ export default function CustomerChatView({ business, template, demo = false }: C
           </div>
         )}
 
-        <div ref={messagesEndRef} />
       </div>
 
       {/* Quick Prompts / Suggestion Pills */}
-      <div className="px-3 py-2 bg-[#FFFFFF] border-t border-[#DEE7E4] flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+      <div className="shrink-0 min-w-0 px-3 py-2 bg-[#FFFFFF] border-t border-[#DEE7E4] flex items-center gap-1.5 overflow-x-auto no-scrollbar">
         {template.sampleQuestions.map((q, idx) => (
           <button
             key={idx}
@@ -264,7 +265,7 @@ export default function CustomerChatView({ business, template, demo = false }: C
       </div>
 
       {/* Input Box */}
-      <div className="p-3 bg-[#FFFFFF] border-t border-[#DEE7E4]">
+      <div className="shrink-0 p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] bg-[#FFFFFF] border-t border-[#DEE7E4]">
         <form
           onSubmit={(e) => {
             e.preventDefault();
@@ -277,11 +278,13 @@ export default function CustomerChatView({ business, template, demo = false }: C
             value={input}
             onChange={(e) => setInput(e.target.value)}
             placeholder="Type your question (fees, timings, demo)..."
-            className="flex-1 bg-white border border-[#DEE7E4] rounded-xl px-4 py-2.5 text-sm text-stone-900 placeholder-[#9C868C] focus:outline-none focus:border-teal-500 transition"
+            aria-label="Your message"
+            className="flex-1 min-w-0 bg-white border border-[#DEE7E4] rounded-xl px-3 py-2.5 text-base sm:text-sm text-stone-900 placeholder-[#9C868C] focus:outline-none focus:border-teal-500 transition"
           />
           <button
             type="submit"
             disabled={!input.trim() || loading}
+            aria-label="Send message"
             className="bg-teal-600 hover:bg-teal-500 disabled:opacity-40 text-white p-2.5 rounded-xl shadow-sm transition shrink-0"
           >
             <Send className="w-4 h-4" />
@@ -289,7 +292,7 @@ export default function CustomerChatView({ business, template, demo = false }: C
         </form>
 
         <div className="mt-2 text-center">
-          <span className="text-[10px] text-[#8C767C] flex items-center justify-center gap-1">
+          <span className="text-[10px] text-[#8C767C] flex flex-wrap items-center justify-center gap-1">
             ⚡ Powered by <strong className="text-stone-800">VentureLab</strong> — AI Business Engine
           </span>
         </div>
@@ -298,7 +301,7 @@ export default function CustomerChatView({ business, template, demo = false }: C
       {/* Lead / Booking Modal */}
       {showLeadModal && (
         <div onClick={e=>{if(e.target===e.currentTarget)setShowLeadModal(false);}} className="fixed inset-0 bg-stone-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-          <div className="bg-[#FFFDFB] border border-[#DEE7E4] rounded-2xl w-full max-w-sm p-5 shadow-2xl relative">
+          <div className="bg-[#FFFDFB] border border-[#DEE7E4] rounded-2xl w-full max-w-sm max-h-full overflow-y-auto p-5 shadow-2xl relative">
             <h3 className="text-base font-semibold text-stone-900 flex items-center gap-2 mb-1">
               <Calendar className="w-4 h-4 text-teal-600" />
               {template.bookingFlowName}

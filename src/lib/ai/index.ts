@@ -241,7 +241,12 @@ function runLocalGroundingEngine(
 
   // Read the last customer turns, not only this message. A booking enquiry often
   // arrives over several messages: service -> name -> preferred time -> phone.
-  const customerTurns = [..._history.filter(m => m.role === "customer").map(m => m.text), userMsg].slice(-8);
+  // A completed request closes that booking flow. Later thanks or service
+  // questions must not execute the same booking tools again.
+  const completedAt = _history.findLastIndex(m => m.role === "ai" &&
+    /request has been recorded for review|your enquiry is saved/i.test(m.text));
+  const activeHistory = _history.slice(completedAt + 1);
+  const customerTurns = [...activeHistory.filter(m => m.role === "customer").map(m => m.text), userMsg].slice(-8);
   const context = customerTurns.join("\n");
   const {name, phone} = collectContactDetails([
     ..._history.slice(-16), { role: "customer", text: userMsg }
@@ -288,7 +293,11 @@ function runLocalGroundingEngine(
       toolCalls,inputTokens:0,outputTokens:0};
   }
 
-  if (phone) {
+  if (completedAt >= 0 && /^(?:(?:ok(?:ay)?|thanks?(?:\s+you)?|thank\s+you|got\s+it|alright|all\s+right|cool|great|perfect|sure|done|theek\s+hai|thik\s+hai|dhanyavaad|shukriya|🙏|👍)[\s,.!🙏👍]*)+$/i.test(lower)) {
+    return { reply: "You're welcome! Let me know if you need anything else.", inputTokens: 0, outputTokens: 0 };
+  }
+
+  if (phone && /(?:\+91[\s-]?)?[6-9]\d{9}\b/.test(userMsg)) {
     const leadName = name || "Interested Customer";
     return {reply:"Thanks! Our team has your enquiry and will follow up shortly.",
       toolCalls:[{name:"save_lead",arguments:{name:leadName,phone,details:{requestText:userMsg.slice(0,1000)}}}],
