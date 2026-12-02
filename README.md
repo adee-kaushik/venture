@@ -43,7 +43,33 @@ npm test
 npm run build
 ```
 
-The 29 workflow checks use an isolated simulated transaction transport. They do not replace a hosted PostgreSQL integration test.
+Workflow checks use an isolated simulated transaction transport. Dashboard loading checks use React and JSDOM with deferred API responses to verify startup order, business switching, and recovery. They do not replace a hosted PostgreSQL or live Meta integration test.
+
+## WhatsApp setup
+
+Website chat works independently of WhatsApp. The dashboard's Settings panel shows the
+current business slug, webhook callback URL and missing configuration names.
+
+1. In the Meta App Dashboard, create an app with the WhatsApp use case and connect a
+   business phone number. Start with Meta's test number to verify the flow.
+2. Configure `WHATSAPP_TOKEN` (access token), `META_APP_SECRET` (app secret), and
+   `WHATSAPP_VERIFY_TOKEN` (a random value you choose) in the existing Vercel project's
+   environment variables. Use a suitably permissioned system user token for production.
+3. Set `WHATSAPP_BUSINESS_MAPPING` to a JSON object mapping Meta's **Phone Number ID**
+   to the exact business slug shown in Settings, for example
+   `{"123456789012345":"your-business-slug"}`. The key is an API ID, not a contact number
+   or WhatsApp Business Account ID. Preserve mappings for other businesses.
+4. Redeploy with the updated configuration. In Meta, set the webhook callback to
+   `https://venturelab-xi.vercel.app/api/whatsapp/webhook`, enter the same verify token,
+   and subscribe to the `messages` field and the relevant WhatsApp Business Account.
+5. Send a message from a separate authorised test phone. Confirm the incoming message
+   appears in Inbox and that an automatic reply reaches the phone.
+
+The badge reports configuration readiness for the selected business, not verified delivery
+or token validity. Manual follow-up links do not connect the Cloud API; owner replies to
+WhatsApp threads from Inbox are still unavailable in this release.
+
+Official guide: https://developers.facebook.com/documentation/business-messaging/whatsapp/get-started
 
 ## Deployment
 

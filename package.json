@@ -9,7 +9,7 @@
     "lint": "eslint",
     "eval": "node evals/runner.mjs",
     "migrate": "node --env-file=.env.local --import tsx scripts/migrate.ts",
-    "test": "node --import tsx tests/workflows.mjs"
+    "test": "node --import tsx tests/workflows.mjs && node --import tsx tests/dashboard-loading.mjs"
   },
   "dependencies": {
     "@prisma/client": "^7.10.0",
@@ -31,6 +31,7 @@
     "@types/react-dom": "^19",
     "eslint": "^9",
     "eslint-config-next": "16.4.1",
+    "jsdom": "^31.0.1",
     "prisma": "^8.0.0-rc.22",
     "tailwindcss": "^4",
     "tsx": "^4.23.15",

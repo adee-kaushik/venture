@@ -4,7 +4,7 @@ import { BookingDesk, Inbox, FollowUps, BusinessSettings } from "@/components/da
 import TeamSettings from "@/components/dashboard/TeamSettings";
 import Overview from "@/components/dashboard/Overview";
 import "./workspace.css";
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import Link from "next/link";
 import VentureBrand from "../venture-brand";
 import {
@@ -122,17 +122,11 @@ export default function OwnerDashboard() {
   const [moreOpen,setMoreOpen]=useState(false);
   const [businessesReady, setBusinessesReady] = useState(false);
   const [isAdmin, setIsAdmin] = useState(false);
-  // Businesses list for switcher (fetched dynamically + defaults)
-  const [businesses, setBusinesses] = useState<BusinessItem[]>([
-    { slug: "apex-institute", id: "biz-coaching-1", name: "Apex IIT-JEE Academy", vertical: "Coaching" },
-    { slug: "luxe-salon", id: "biz-salon-1", name: "Luxe Studio & Spa", vertical: "Salon" },
-    { slug: "care-clinic", id: "biz-clinic-1", name: "Care Family Clinic", vertical: "Clinic" },
-    { slug: "roastery-cafe", id: "biz-cafe-1", name: "The Roastery Cafe", vertical: "Cafe" }
-  ]);
-
-  // Selected active business
-  const [_activeBusinessSlug, setActiveBusinessSlug] = useState("luxe-salon");
-  const [businessId, setBusinessId] = useState("biz-salon-1");
+  // Load authorised businesses before requesting any workspace records.
+  const [businesses, setBusinesses] = useState<BusinessItem[]>([]);
+  const [businessId, setBusinessId] = useState("");
+  const [businessError, setBusinessError] = useState("");
+  const requestController = useRef<AbortController | null>(null);
 
   // Dashboard Data State
   const [stats, setStats] = useState<StatsData | null>(null);
@@ -142,7 +136,7 @@ export default function OwnerDashboard() {
   const [bookings, setBookings] = useState<BookingItem[]>([]);
   const [conversations, setConversations] = useState<ConversationItem[]>([]);
   const [loading, setLoading] = useState(true);
-  const [connectionStatus, setConnectionStatus] = useState("");
+  const [whatsappSetup, setWhatsappSetup] = useState<{ configured: boolean; missing: string[] } | null>(null);
   const [loadError, setLoadError] = useState("");
 
   // New Knowledge Item Form
@@ -158,10 +152,15 @@ export default function OwnerDashboard() {
 
   // Fetch all onboarded businesses
   const fetchBusinesses = React.useCallback(async () => {
+    setBusinessError("");
     try {
-      const res = await fetch("/api/business");
+      const res = await fetch("/api/business", { cache: "no-store" });
+      if (res.status === 401) { window.location.assign("/login"); return; }
       const data = await res.json();
-      if (data.success && Array.isArray(data.businesses)) {
+      if (!res.ok || !data.success || !Array.isArray(data.businesses)) {
+        throw new Error(data.error || "Could not load your businesses. Please retry.");
+      }
+      {
         const formatted: BusinessItem[] = data.businesses.map((b: { slug: string; id: string; name: string; templateType: string; city?: string; timings?: string; contact?: string; address?: string }) => ({
           slug: b.slug,
           id: b.id,
@@ -173,24 +172,29 @@ export default function OwnerDashboard() {
           address: b.address
         }));
         setBusinesses(formatted);setBusinessesReady(true);setIsAdmin(data.isAdmin);setRole(data.role || "owner");
-        if (formatted.length) { setBusinessId(formatted[0].id); setActiveBusinessSlug(formatted[0].slug); }
+        setBusinessId(previous => formatted.some(b => b.id === previous) ? previous : (formatted[0]?.id || ""));
       }
     } catch (e) {
-      console.error("Failed to fetch businesses:", e);
+      setBusinessError(e instanceof Error ? e.message : "Could not load your businesses. Please retry.");
     }
   }, []);
 
   const fetchData = React.useCallback(async () => {
+    if (!businessesReady || !businessId) return;
+    requestController.current?.abort();
+    const controller = new AbortController();
+    requestController.current = controller;
+    const options = { signal: controller.signal, cache: "no-store" as const };
     setLoading(true);
     setLoadError("");
     try {
       const [resStats, resLeads, resKb, resUnans, resBooks, resConvs] = await Promise.all([
-        fetch(`/api/stats?businessId=${businessId}`),
-        fetch(`/api/leads?businessId=${businessId}`),
-        fetch(`/api/knowledge?businessId=${businessId}`),
-        fetch(`/api/unanswered?businessId=${businessId}`),
-        fetch(`/api/bookings?businessId=${businessId}`),
-        fetch(`/api/conversations?businessId=${businessId}`)
+        fetch(`/api/stats?businessId=${encodeURIComponent(businessId)}`, options),
+        fetch(`/api/leads?businessId=${encodeURIComponent(businessId)}`, options),
+        fetch(`/api/knowledge?businessId=${encodeURIComponent(businessId)}`, options),
+        fetch(`/api/unanswered?businessId=${encodeURIComponent(businessId)}`, options),
+        fetch(`/api/bookings?businessId=${encodeURIComponent(businessId)}`, options),
+        fetch(`/api/conversations?businessId=${encodeURIComponent(businessId)}`, options)
       ]);
 
       const [dataStats, dataLeads, dataKb, dataUnans, dataBooks, dataConvs] = await Promise.all([
@@ -202,30 +206,40 @@ export default function OwnerDashboard() {
         resConvs.json()
       ]);
 
-      if(!resStats.ok) throw new Error(dataStats.error || "Could not load workspace");
-      if (dataStats.success) { setStats(dataStats.stats); setConnectionStatus(`${dataStats.integrations.storage} · ${dataStats.integrations.replyMode} · WhatsApp ${dataStats.integrations.whatsapp ? "configured" : "not connected"}`); }
+      if (controller.signal.aborted) return;
+      const responses = [resStats, resLeads, resKb, resUnans, resBooks, resConvs];
+      const payloads = [dataStats, dataLeads, dataKb, dataUnans, dataBooks, dataConvs];
+      if (responses.some(res => res.status === 401)) { window.location.assign("/login"); return; }
+      const failed = responses.findIndex((res, index) => !res.ok || !payloads[index].success);
+      if (failed !== -1) throw new Error(payloads[failed].error || "Could not load workspace. Please retry.");
+      if (dataStats.success) { setStats(dataStats.stats); setWhatsappSetup(dataStats.integrations.whatsappSetup); }
       if (dataLeads.success) setLeads(dataLeads.leads);
       if (dataKb.success) setKnowledge(dataKb.items);
       if (dataUnans.success) setUnanswered(dataUnans.unanswered);
       if (dataBooks.success) setBookings(dataBooks.bookings);
       if (dataConvs.success) setConversations(dataConvs.conversations);
     } catch (err) {
-      setLoadError(err instanceof Error ? err.message : "Could not load workspace");
+      if (!controller.signal.aborted) setLoadError(err instanceof Error ? err.message : "Could not load workspace");
     } finally {
-      setLoading(false);
+      if (!controller.signal.aborted) setLoading(false);
     }
-  }, [businessId]);
+  }, [businessId, businessesReady]);
 
   useEffect(() => {
     fetchBusinesses();
   }, [fetchBusinesses]);
 
   useEffect(() => {
-    fetchData();
+    void fetchData();
+    return () => { requestController.current?.abort(); };
   }, [fetchData]);
 
   const handleSelectBusiness = (b: { slug: string; id: string }) => {
-    setActiveBusinessSlug(b.slug);
+    if (b.id === businessId) return;
+    requestController.current?.abort();
+    setStats(null); setLeads([]); setKnowledge([]); setUnanswered([]);
+    setBookings([]); setConversations([]); setWhatsappSetup(null); setLoadError("");
+    setAnsweringQuestion(null); setShowAddKb(false); setNewKb({ category: "faq", title: "", content: "" });
     setBusinessId(b.id);
   };
 
@@ -377,6 +391,7 @@ export default function OwnerDashboard() {
     return `https://wa.me/${formattedPhone}?text=${encodeURIComponent(greeting)}`;
   };
 
+  if(businessError)return <main className="min-h-screen grid place-items-center"><div className="text-center"><p role="alert">{businessError}</p><button className="ops-button" onClick={fetchBusinesses}>Retry loading workspace</button><a href="/login">Return to sign in</a></div></main>;
   if(!businessesReady)return <main className="min-h-screen grid place-items-center"><div className="text-center"><p>Opening your workspace…</p><a className="text-teal-700 text-sm underline" href="/login">Return to sign in</a></div></main>;
   if(!businesses.length)return <main className="p-10"><h1>No businesses yet</h1><Link href="/onboard">Add your first business</Link></main>;
   const currentBusiness = businesses.find((b) => b.id === businessId) || businesses[0];
@@ -404,7 +419,7 @@ export default function OwnerDashboard() {
       <nav className="mobile-nav" aria-label="Mobile workspace">{navTabs.filter(t=>['overview','conversations','leads','bookings'].includes(t.id)).map(t=><button key={t.id} aria-current={activeTab===t.id?'page':undefined} onClick={()=>{setActiveTab(t.id);setMoreOpen(false);}}><t.icon size={24}/>{t.id==='overview'?'Home':t.label}</button>)}<button aria-expanded={moreOpen} onClick={()=>setMoreOpen(!moreOpen)}><Layers size={24}/>More</button></nav>{moreOpen&&<div className="mobile-more">{navTabs.filter(t=>!['overview','conversations','leads','bookings'].includes(t.id)&&(role==='owner'||t.id==='followups')).map(t=><button key={t.id} onClick={()=>{setActiveTab(t.id);setMoreOpen(false);}}>{t.label}</button>)}<button onClick={async()=>{await fetch('/api/auth/logout',{method:'POST'});location.href='/login';}}>Sign out</button></div>}
       {/* Main Content Area */}
       <main className="flex-1 p-4 sm:p-6 lg:p-8 overflow-y-auto max-w-full">
-        <header className="workspace-header"><div><h1>{activeTab==='overview'?'Welcome, '+currentBusiness.name:navTabs.find(t=>t.id===activeTab)?.label}</h1><p>{role==='staff'?'Your team’s front desk workspace':'Here is what needs your attention today'}</p></div><div className="header-actions"><a href={chatUrl} target="_blank" rel="noreferrer" className="ops-button filled"><MessageSquare size={18}/>Test chat</a><button className="ops-button" disabled={loading} onClick={fetchData}><RefreshCw size={16}/>Refresh</button><span className="channel-state">Website chat live · <em>{connectionStatus.includes('WhatsApp configured')?'WhatsApp configured':'WhatsApp not connected'}</em></span></div></header>{loadError&&<p role="alert" className="ops-error">{loadError}</p>}{loading&&!stats&&<p role="status">Loading workspace…</p>}{activeTab==='overview'&&stats&&<Overview businessId={businessId} stats={stats} bookings={bookings} leads={leads} conversations={conversations} unanswered={unanswered} staff={role==='staff'} navigate={tab=>setActiveTab(tab as typeof activeTab)}/>}
+        <header className="workspace-header"><div><h1>{activeTab==='overview'?'Welcome, '+currentBusiness.name:navTabs.find(t=>t.id===activeTab)?.label}</h1><p>{role==='staff'?'Your team’s front desk workspace':'Here is what needs your attention today'}</p></div><div className="header-actions"><a href={chatUrl} target="_blank" rel="noreferrer" className="ops-button filled"><MessageSquare size={18}/>Test chat</a><button className="ops-button" disabled={loading} onClick={fetchData}><RefreshCw size={16}/>Refresh</button><span className="channel-state">{loadError ? 'Channel status unavailable' : !whatsappSetup ? 'Checking channels…' : <>Website chat available · <em title={whatsappSetup.configured ? 'Configuration is complete; verify delivery with a real test message.' : undefined}>{whatsappSetup.configured ? 'WhatsApp configured' : 'WhatsApp setup needed'}</em></>}</span>{role==='owner'&&whatsappSetup&&!whatsappSetup.configured&&<button className="ops-button" onClick={()=>setActiveTab('settings')}>Set up WhatsApp</button>}</div></header>{loadError&&<p role="alert" className="ops-error">{loadError}</p>}{loading&&!stats&&<p role="status">Loading workspace…</p>}{activeTab==='overview'&&stats&&<Overview businessId={businessId} stats={stats} bookings={bookings} leads={leads} conversations={conversations} unanswered={unanswered} staff={role==='staff'} navigate={tab=>setActiveTab(tab as typeof activeTab)}/>}
         {/* TAB 2: LEADS PIPELINE */}
         {activeTab === "leads" && (
           <div className="space-y-4">
@@ -748,7 +763,7 @@ export default function OwnerDashboard() {
           </div>
         )}
 
-        {activeTab === "settings" && role === "owner" && <><BusinessSettings key={businessId} businessId={businessId} initialBusiness={currentBusiness} onSaved={fetchBusinesses}/><TeamSettings key={businessId+"team"} businessId={businessId}/></>}
+        {activeTab === "settings" && role === "owner" && <><section className="workspace-panel mb-5"><h2>WhatsApp connection</h2><p>{!whatsappSetup ? "Refresh the workspace to check configuration." : whatsappSetup.configured ? "Configuration is complete. Send a real test message to verify receiving and automatic replies." : "Website chat works independently. WhatsApp automatic replies need a one-time Meta Cloud API setup by your administrator."}</p><details className="mt-3"><summary>Show connection instructions</summary><ol className="list-decimal pl-5 space-y-2 mt-3"><li>Create a Meta app with WhatsApp and connect the business phone number in API Setup.</li><li>Ask your administrator to configure the access token, app secret and webhook verify token securely in the hosting settings.</li><li>Map the Meta Phone Number ID to this business slug: <code>{currentBusiness.slug}</code>.</li><li>Set the webhook callback to <code>{typeof window !== "undefined" ? window.location.origin : ""}/api/whatsapp/webhook</code>, verify it with the matching token and subscribe to messages.</li><li>Redeploy after changing hosting configuration. Send a message from another phone and check the reply and Inbox.</li></ol>{whatsappSetup&&!whatsappSetup.configured&&<p className="mt-3">Administrator configuration still needed: {whatsappSetup.missing.join(", ")}. Enter secret values in hosting settings only.</p>}<p className="mt-3">Manual WhatsApp follow-up links do not activate automatic replies.</p></details></section><BusinessSettings key={businessId} businessId={businessId} initialBusiness={currentBusiness} onSaved={fetchBusinesses}/><TeamSettings key={businessId+"team"} businessId={businessId}/></>}
         {activeTab === "bookings" && <BookingDesk key={businessId} businessId={businessId}/>}
         {activeTab === "conversations" && <Inbox key={businessId} businessId={businessId}/>}
         {activeTab === "followups" && <FollowUps key={businessId} businessId={businessId}/>}

@@ -25,6 +25,7 @@ const {BusinessSettings}=require('../src/components/dashboard/Operations.tsx');
 const React=require('react');
 const {renderToStaticMarkup}=require('react-dom/server');
 const health=require('../src/app/api/health/route.ts');
+const statsRoute=require('../src/app/api/stats/route.ts');
 function req(path,method='GET',body,cookie=''){return new NextRequest('https://venturelab.test'+path,{method,headers:{'content-type':'application/json',cookie,'x-forwarded-for':'127.0.0.1'},...(body?{body:JSON.stringify(body)}:{})});}
 async function call(route,method,path,body,cookie){const r=await route[method](req(path,method,body,cookie));const d=await r.json();return{r,d,cookie:r.headers.get('set-cookie')?.split(';')[0]};}
 let passed=0;function ok(condition,label){assert.ok(condition,label);passed++;console.log('PASS',label);}
@@ -36,6 +37,25 @@ ok(settingsHTML.includes('Business address (optional)')&&!settingsHTML.includes(
 const settingsSave=await call(business,'PATCH','/api/business',{businessId:aid,name:'Test Salon',address:''},ac);
 ok(settingsSave.r.status===200&&settingsSave.d.business.address==='','Empty business address is allowed while updating settings');
 const b=await call(register,'POST','/api/auth/register',{email:'coaching@example.test',password:'test-password-456',name:'Test Coaching',templateType:'coaching',contact:'9000000002'});const bid=b.d.business.id,bc=b.cookie;
+const whatsappKeys=['WHATSAPP_TOKEN','META_APP_SECRET','WHATSAPP_VERIFY_TOKEN','WHATSAPP_BUSINESS_MAPPING'];
+const savedWhatsapp=Object.fromEntries(whatsappKeys.map(key=>[key,process.env[key]]));
+for(const key of whatsappKeys)delete process.env[key];
+let ws=await call(statsRoute,'GET','/api/stats?businessId='+aid,undefined,ac);
+ok(ws.d.integrations.whatsapp===false&&ws.d.integrations.whatsappSetup.missing.length===4,'Unconfigured WhatsApp reports the required setup without claiming a connection');
+process.env.WHATSAPP_TOKEN='isolated-secret-token';process.env.META_APP_SECRET='isolated-app-secret';process.env.WHATSAPP_VERIFY_TOKEN='isolated-verify-token';
+for(const mapping of ['{}','null','[]','invalid',JSON.stringify({'12345':b.d.business.slug}),JSON.stringify({'not-a-phone-id':aslug})]){
+  process.env.WHATSAPP_BUSINESS_MAPPING=mapping;
+  ws=await call(statsRoute,'GET','/api/stats?businessId='+aid,undefined,ac);
+  ok(ws.r.status===200&&ws.d.integrations.whatsapp===false,'Empty, invalid or other-business mapping cannot enable WhatsApp: '+mapping);
+}
+process.env.WHATSAPP_BUSINESS_MAPPING=JSON.stringify({'12345':aslug});
+ws=await call(statsRoute,'GET','/api/stats?businessId='+aid,undefined,ac);
+ok(ws.d.integrations.whatsapp===true&&ws.d.integrations.whatsappSetup.missing.length===0,'Complete configuration enables readiness only for the mapped business');
+ok(!JSON.stringify(ws.d).includes('isolated-secret-token')&&!JSON.stringify(ws.d).includes('12345'),'Stats never exposes WhatsApp credentials or phone number mapping');
+ok((await call(statsRoute,'GET','/api/stats?businessId='+bid,undefined,bc)).d.integrations.whatsapp===false,'A second business remains unconfigured even when another tenant is configured');
+delete process.env.WHATSAPP_VERIFY_TOKEN;
+ok((await call(statsRoute,'GET','/api/stats?businessId='+aid,undefined,ac)).d.integrations.whatsapp===false,'Missing webhook verification token keeps readiness incomplete');
+for(const key of whatsappKeys){if(savedWhatsapp[key]===undefined)delete process.env[key];else process.env[key]=savedWhatsapp[key];}
 ok((await call(knowledge,'GET','/api/knowledge?businessId='+aid,undefined,ac)).d.items.length===0,'Real businesses start without fictional knowledge');
 ok((await call(business,'GET','/api/business',undefined,ac)).d.businesses.length===1,'Owner sees only their business');
 ok((await call(leads,'GET','/api/leads?businessId='+bid,undefined,ac)).r.status===403,'Cross-tenant read rejected');
