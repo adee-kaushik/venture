@@ -243,7 +243,9 @@ function runLocalGroundingEngine(
   // arrives over several messages: service -> name -> preferred time -> phone.
   const customerTurns = [..._history.filter(m => m.role === "customer").map(m => m.text), userMsg].slice(-8);
   const context = customerTurns.join("\n");
-  const {name, phone} = collectContactDetails(customerTurns);
+  const {name, phone} = collectContactDetails([
+    ..._history.slice(-16), { role: "customer", text: userMsg }
+  ]);
   const isBooking = /\b(book|booking|appointment|demo|trial|reserve|reservation|table)\b/i.test(context);
   const preferredTime = isBooking ? parsePreferredTime(context) : null;
 

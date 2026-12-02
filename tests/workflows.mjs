@@ -84,6 +84,33 @@ ok(results.map(r=>r.r.status).sort().join(',')==='200,409','Concurrent confirmat
 const losing=[book1,book2][results.findIndex(x=>x.r.status===409)];
 ok((await call(bookings,'PATCH','/api/bookings',{businessId:aid,bookingId:losing.d.bookingId,status:'confirmed',durationMinutes:60,resource:'Stylist B'},ac)).r.status===200,'Different staff resource can use the same time');
 const lead=state.leads[aid][0];
+// Reproduce the customer's short replies from the reported name loop.
+const firstTurn=await call(chat,'POST','/api/chat',{businessSlug:aslug,message:'Can I book an appointment for tomorrow 4 PM?'});
+ok(firstTurn.d.reply.includes('your name'),'Booking conversation first asks for the missing name');
+const nameTurn=await call(chat,'POST','/api/chat',{businessSlug:aslug,message:'Aditya'},firstTurn.cookie);
+ok(nameTurn.d.conversationId===firstTurn.d.conversationId&&nameTurn.d.reply.includes('Thank you, Aditya')&&nameTurn.d.reply.includes('mobile number'),'A plain name advances the same conversation to the phone question');
+const repeatedName=await call(chat,'POST','/api/chat',{businessSlug:aslug,message:'Aditya'},firstTurn.cookie);
+ok(repeatedName.d.reply.includes('mobile number')&&!repeatedName.d.reply.includes('your name'),'Repeating the name does not restart name collection');
+const phoneTurn=await call(chat,'POST','/api/chat',{businessSlug:aslug,message:'9876543210'},firstTurn.cookie);
+const adityaLead=state.leads[aid].find(l=>l.phone==='9876543210');
+const adityaBooking=state.bookings[aid].find(b=>b.leadId===adityaLead?.id);
+ok(phoneTurn.d.reply.includes('recorded for review')&&adityaLead?.name==='Aditya'&&adityaBooking?.status==='pending','Phone-only reply completes a real pending request with the remembered name');
+const {parsePreferredTime,collectContactDetails}=require('../src/lib/ai/booking-intent.ts');
+ok(adityaBooking.requestedTime===parsePreferredTime('tomorrow 4 PM'),'Booking preserves the preferred tomorrow 4 PM IST time across replies');
+await call(chat,'POST','/api/chat',{businessSlug:aslug,message:'9876543210'},firstTurn.cookie);
+ok(state.bookings[aid].filter(b=>b.leadId===adityaLead.id).length===1,'Repeated phone reply does not duplicate the appointment request');
+const namePrompt={role:'ai',text:'May I have your name first?'};
+for(const candidate of ['Aditya','Aditya Mishra','आदित्य मिश्रा',"Mary O’Connor",'Anne-Marie']){
+  ok(collectContactDetails([namePrompt,{role:'customer',text:candidate}]).name===candidate,'Prompted name accepts: '+candidate);
+}
+for(const candidate of ['yes','no','not sure','tomorrow','Haircut','What is the price?','9876543210']){
+  ok(collectContactDetails([namePrompt,{role:'customer',text:candidate}]).name===null,'Unrelated response is not captured as a name: '+candidate);
+}
+ok(collectContactDetails([{role:'customer',text:'Aditya'}]).name===null,'A standalone message is not assumed to be a name without a name question');
+ok(collectContactDetails([namePrompt,{role:'customer',text:'Aditya'},{role:'ai',text:'Please share a mobile number.'},{role:'customer',text:'9876543210'}]).name==='Aditya','Phone question keeps the previously supplied name');
+const demoState=JSON.stringify(state);
+const nameDemo=await call(demo,'POST','/api/demo-chat',{businessSlug:'luxe-salon',message:'Aditya',history:[{role:'customer',text:'Can I book an appointment tomorrow 4 PM?'},namePrompt]});
+ok(nameDemo.d.reply.includes('Aditya')&&nameDemo.d.reply.includes('mobile number')&&JSON.stringify(state)===demoState,'Stateless public demo also advances after a short name without writing real records');
 ok((await call(leads,'PATCH','/api/leads',{businessId:aid,leadId:lead.id,status:'invalid'},ac)).r.status===400,'Invalid CRM status rejected');
 const f=await call(followups,'POST','/api/followups',{businessId:aid,leadId:lead.id,text:'Test follow-up',dueAt:time},ac);
 ok(f.r.status===200&&(await call(followups,'GET','/api/followups?businessId='+aid,undefined,ac)).d.followups.length===1,'Follow-up persists and is returned');
